@@ -1,0 +1,2 @@
+# Buildroot runs these files on Linux. Keep LF endings on Windows checkouts.
+* text=auto eol=lf

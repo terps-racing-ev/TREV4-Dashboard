@@ -1,0 +1,47 @@
+#!/bin/sh
+# Wi-Fi client: wpa_supplicant with /data/wpa_supplicant.conf, then DHCP.
+# Wi-Fi stays off until that file exists.
+
+CONF=/data/wpa_supplicant.conf
+IFACE=wlan0
+
+start() {
+	ip link set lo up
+	if [ ! -f "$CONF" ]; then
+		echo "network: no $CONF, Wi-Fi off"
+		return 0
+	fi
+
+	modprobe brcmfmac || return 1
+	n=0
+	while [ ! -d "/sys/class/net/$IFACE" ] && [ "$n" -lt 50 ]; do
+		sleep 0.1
+		n=$((n + 1))
+	done
+	if [ ! -d "/sys/class/net/$IFACE" ]; then
+		echo "network: no $IFACE"
+		return 1
+	fi
+
+	wpa_supplicant -B -s -i "$IFACE" -c "$CONF" -P /run/wpa_supplicant.pid || return 1
+	# Enterprise authentication can outlast the first DHCP discovery cycle.
+	# Keep late init running, and request broadcast replies before we have an IP.
+	(
+		while ! wpa_cli -i "$IFACE" status 2>/dev/null | grep -q '^wpa_state=COMPLETED$'; do
+			sleep 1
+		done
+		exec udhcpc -f -S -B -A 5 -i "$IFACE" -x "hostname:$(hostname)"
+	) </dev/null >/dev/null 2>&1 &
+	echo "$!" > /run/udhcpc.pid
+}
+
+stop() {
+	start-stop-daemon -K -q -p /run/udhcpc.pid
+	start-stop-daemon -K -q -p /run/wpa_supplicant.pid
+}
+
+case "$1" in
+	start | stop) "$1" ;;
+	restart) stop; sleep 1; start ;;
+	*) echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
+esac

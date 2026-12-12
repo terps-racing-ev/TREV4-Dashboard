@@ -1,0 +1,48 @@
+#!/bin/sh
+# Tailscale, once it has been given an auth key (see /boot/README.txt).
+# Its state is on the data partition, so the Pi keeps its tailnet identity.
+
+STATE_DIR=/data/tailscale
+AUTHKEY=$STATE_DIR/authkey
+PIDFILE=/run/tailscaled.pid
+
+start() {
+	if [ ! -f "$STATE_DIR/tailscaled.state" ] && [ ! -f "$AUTHKEY" ]; then
+		echo "tailscale: no auth key, not starting"
+		return 0
+	fi
+	mkdir -p /run/tailscale
+	modprobe tun
+	start-stop-daemon -S -b -m -p "$PIDFILE" -x /usr/bin/tailscaled -- \
+		--state="$STATE_DIR/tailscaled.state" --statedir="$STATE_DIR" \
+		--socket=/run/tailscale/tailscaled.sock --no-logs-no-support
+
+	# Starting the daemon in the background doesn't mean its socket is ready.
+	# Wait for the route and DNS setup too. Retain the key if login fails.
+	if [ -f "$AUTHKEY" ]; then
+		(
+			echo waiting > /run/tailscale/login
+			until [ -S /run/tailscale/tailscaled.sock ] &&
+				ip -4 route show default | grep -q 'dev wlan0' &&
+				grep -q '^nameserver ' /etc/resolv.conf 2>/dev/null; do
+				sleep 1
+			done
+			echo connecting > /run/tailscale/login
+			tailscale up --auth-key="file:$AUTHKEY" --hostname="$(hostname)" \
+				--netfilter-mode=off && {
+				rm -f "$AUTHKEY"
+				echo connected > /run/tailscale/login
+			} || echo failed > /run/tailscale/login
+		) 2>&1 | logger -t tailscale &
+	fi
+}
+
+stop() {
+	start-stop-daemon -K -q -p "$PIDFILE"
+}
+
+case "$1" in
+	start | stop) "$1" ;;
+	restart) stop; sleep 1; start ;;
+	*) echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
+esac

@@ -1,0 +1,29 @@
+# Firmware settings for the TREV dashboard on a Raspberry Pi Zero 2 W.
+# See https://www.raspberrypi.com/documentation/computers/config_txt.html
+
+start_file=start.elf
+fixup_file=fixup.dat
+kernel=Image
+arm_64bit=1
+
+# Display: Linux's KMS driver owns HDMI and sets the mode.
+# SLINT_DRM_MODE in /etc/default/trev-dash picks the resolution.
+dtoverlay=vc4-kms-v3d
+max_framebuffers=2
+disable_fw_kms_setup=1
+disable_overscan=1
+
+# Show the firmware splash before Linux takes over HDMI.
+disable_splash=0
+
+# Unused hardware
+dtparam=audio=off
+camera_auto_detect=0
+display_auto_detect=0
+dtoverlay=disable-bt
+
+# Serial console on GPIO 14 (TX) and 15 (RX), 115200 baud
+enable_uart=1
+
+# The dashboard's Zero 2 W hosts both CAN adapters through a USB hub.
+dtoverlay=dwc2,dr_mode=host

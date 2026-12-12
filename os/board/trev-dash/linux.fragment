@@ -1,0 +1,26 @@
+# Build in the drivers the dashboard needs, so it starts without loading
+# modules or running udev: HDMI (vc4, which needs ALSA for HDMI audio) and the
+# gs_usb CAN adapters.
+CONFIG_DRM=y
+CONFIG_DRM_VC4=y
+# VC4 defers HDMI binding until the Zero 2 W's i2c2 DDC bus exists.
+CONFIG_I2C_BCM2835=y
+CONFIG_SND=y
+CONFIG_SND_SOC=y
+CONFIG_CAN=y
+CONFIG_CAN_RAW=y
+CONFIG_CAN_DEV=y
+CONFIG_CAN_NETLINK=y
+CONFIG_CAN_GS_USB=y
+
+# Wi-Fi power saving adds latency to WebSocket traffic.
+# CONFIG_CFG80211_DEFAULT_PS is not set
+
+# Run the CPU at full speed. The software renderer is CPU bound.
+CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE=y
+
+# Hardware this board doesn't use
+# CONFIG_BT is not set
+# CONFIG_MEDIA_SUPPORT is not set
+# CONFIG_SND_BCM2835 is not set
+# CONFIG_SND_USB is not set

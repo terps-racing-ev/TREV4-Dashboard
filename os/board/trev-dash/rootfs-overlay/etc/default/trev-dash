@@ -1,0 +1,5 @@
+# Environment for the dashboard. Override any of these in /data/dash/env.
+SLINT_BACKEND=linuxkms-software
+SLINT_DRM_MODE=800x600
+TREV_CAN_WS_PORT=8765
+TREV_CAN_WS_HOST=0.0.0.0

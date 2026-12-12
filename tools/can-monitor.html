@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TREV · CAN monitor</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--line:#29343e;--soft:#99abb9;--mint:#55e1bb;--blue:#86baff}
+body{margin:0;background:#0e141a;color:#ecf2f5;font:14px "Segoe UI",sans-serif;height:100dvh;display:flex;flex-direction:column}
+header,.bar,.row,.line,footer,.controls{display:flex;align-items:center;gap:12px}
+header,footer{padding:15px 20px;background:#121b23;border-bottom:1px solid var(--line)}
+.logo{font:italic 900 20px Arial;letter-spacing:-1px;color:var(--mint)}
+strong{font-weight:600}
+.push{margin-left:auto}
+#status{font-size:13px;color:#ffc37a}
+#status.live{color:var(--mint)}
+button,input{font:inherit;color:inherit;background:#19232d;border:1px solid #33424f;border-radius:7px;padding:8px 12px;min-width:0}
+button{cursor:pointer}
+button:hover{background:#223443}
+button:focus-visible,input:focus{outline:2px solid var(--mint)}
+main{flex:1;min-height:0;display:grid;grid-template-columns:42% 58%}
+aside,article{display:flex;flex-direction:column;min-width:0;min-height:0}
+aside{border-right:1px solid var(--line);background:#111920}
+.controls{padding:14px;gap:8px}
+#search{flex:1;background:#0b1218}
+#tabs{display:flex}
+#tabs button{border-radius:0;font-size:12px;padding:9px 10px}
+#tabs button:first-child{border-radius:7px 0 0 7px}
+#tabs button:last-child{border-radius:0 7px 7px 0}
+#tabs button[aria-pressed=true]{color:var(--mint);background:#193730;border-color:#397462}
+.scroll{overflow:auto;min-height:0;scrollbar-color:#364552 transparent;scrollbar-width:thin}
+.bar{color:var(--soft);font-size:11px;font-weight:600;letter-spacing:1.3px;text-transform:uppercase;padding:9px 16px;border-bottom:1px solid var(--line)}
+.row{width:100%;border:none;border-radius:0;border-bottom:1px solid #202c36;background:none;text-align:left;padding:10px 16px;gap:10px}
+.row[aria-pressed=true]{background:#18312f;box-shadow:inset 3px 0 var(--mint)}
+.badge{font:600 11px Consolas,monospace;background:#183832;color:var(--mint);padding:4px 6px;border-radius:4px}
+.can1{background:#1d3048;color:var(--blue)}
+.name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+small,footer,.sub{color:var(--soft);font-size:12px}
+code,.value,#rate,.age{font:13px Consolas,monospace;font-variant-numeric:tabular-nums}
+.age{color:var(--soft);font-size:12px;white-space:nowrap}
+.stale .age,#age.stale{color:#ffbb70}
+#detail{padding:20px 20px 14px}
+h1{font-size:21px;font-weight:600;margin:9px 0;overflow-wrap:anywhere}
+#raw{color:#bdd0de;word-spacing:3px}
+.line{margin:0 16px;padding:11px 4px;border-bottom:1px solid #212d36}
+.line span{overflow-wrap:anywhere}
+.value{font-size:15px;color:#eaf5ff}
+.changed{color:var(--mint)}
+.empty{padding:24px;color:var(--soft)}
+footer{border-top:1px solid var(--line);border-bottom:none;padding:8px 16px}
+footer input{padding:5px 8px;width:205px;font:12px Consolas,monospace}
+footer button{padding:5px 10px}
+#pause{min-width:84px}
+mark{background:#674e1e;color:#ffe09d}
+@media(max-width:820px){main{grid-template-columns:44% 56%}.controls{flex-wrap:wrap}.controls input{flex-basis:100%}.row{padding:10px 8px;font-size:12px}.row .age{display:none}#rate{display:none}}
+@media(max-width:620px){main{display:grid;grid-template-columns:100%;grid-template-rows:40% 60%}aside{border-bottom:1px solid var(--line)}.controls input{flex-basis:100px}.controls,#detail,header{padding:8px}.logo,footer span{display:none}h1{font-size:17px}.line{padding:6px 0}}
+</style>
+<header><span class="logo">TREV</span><strong>CAN monitor</strong><span class="push" id="status">Connecting…</span><span id="rate"></span><button id="pause">Ⅱ Pause</button></header>
+<main>
+<aside>
+<div class="controls"><input id="search" type="search" placeholder="Find message, signal or ID" aria-label="Find message, signal or ID"><div id="tabs"><button aria-pressed="true">All</button><button aria-pressed="false">CAN0</button><button aria-pressed="false">CAN1</button></div></div>
+<div class="bar"><span id="total">Messages</span><span class="push">Last seen</span></div>
+<div id="list" class="scroll"></div>
+</aside>
+<article>
+<div id="detail"><div class="bar" style="padding:0;border:none"><span id="bus"></span><code id="id"></code><span id="count"></span><span class="push" id="age"></span></div>
+<h1 id="title">Waiting for decoded messages…</h1><code id="raw"></code></div>
+<div class="bar">Signal<span class="push">Value</span></div>
+<div class="scroll" id="signals"></div>
+</article>
+</main>
+<footer><span>Read only</span><form class="push" id="connect"><input aria-label="Dashboard WebSocket URL" id="url" value="ws://dashpi-1:8765" required> <button>Connect</button></form></footer>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const live = new Map();
+let socket, retry, last=0, frames=0, tick=performance.now(), paused=null;
+let selected='', filter='All', endpoint='', listKey='', detailKey='';
+const hex = f => '0x'+f.id.toString(16).toUpperCase().padStart(f.extended?8:3,'0');
+function connect(){
+  clearTimeout(retry);
+  const address=$('url').value.trim();
+  if(socket){socket.onclose=socket.onmessage=null;socket.close();socket=null}
+  if(endpoint!==address){
+    live.clear();paused=null;selected='';endpoint=address;
+    $('pause').textContent='Ⅱ Pause';
+  }
+  frames=0;last=0;tick=performance.now();$('rate').textContent='';
+  try{
+    if(!/^wss?:\/\//i.test(address))throw Error();
+    socket=new WebSocket(address);
+  }catch{ $('status').textContent='Invalid WebSocket URL';return }
+  socket.onclose=()=>{retry=setTimeout(connect,2500)};
+  socket.onmessage=event=>{
+    let f;
+    try{f=JSON.parse(event.data)}catch{return}
+    if(!f?.decoded?.signals || typeof f.decoded.name!=='string' || !Number.isInteger(f.id))return;
+    last=performance.now();frames++;
+    const key=[f.bus,f.id,f.extended,f.decoded.name].join('/');
+    live.set(key,{key,f,seen:last,n:(live.get(key)?.n||0)+1});
+  };
+}
+function el(tag,cls,text){
+  const node=document.createElement(tag);node.className=cls;node.textContent=text;return node;
+}
+function age(t){
+  const s=t/1000;
+  return s<0.2?'now':s<60?s.toFixed(1)+' s':Math.floor(s/60)+' min';
+}
+function render(){
+  const t=performance.now(), now=paused?.time??t, data=paused?.data??live;
+  const active=socket?.readyState===1 && last && t-last<2000;
+  $('status').textContent=paused?'Ⅱ Paused':active?'● Live':socket?.readyState===1?'Waiting for data':socket?.readyState===0?'Connecting…':socket?'Reconnecting…':'Invalid URL';
+  $('status').classList.toggle('live',!!active&&!paused);
+  if(t-tick>=1000){
+    $('rate').textContent=paused?'':Math.round(frames*1000/(t-tick)).toLocaleString()+' decoded/s';
+    frames=0;tick=t;
+  }
+  const q=$('search').value.trim().toLowerCase();
+  const rows=[...data.values()].filter(({f})=>
+    (filter==='All'||f.bus.toUpperCase()===filter) &&
+    (!q||[f.decoded.name,hex(f),String(f.id),...Object.keys(f.decoded.signals)].some(s=>s.toLowerCase().includes(q))))
+    .sort((a,b)=>a.f.decoded.name.localeCompare(b.f.decoded.name)||a.key.localeCompare(b.key));
+  $('total').textContent=rows.length+' messages';
+  if(!rows.some(r=>r.key===selected))selected=rows[0]?.key??'';
+  const sig=JSON.stringify(rows.map(r=>r.key));
+  if(listKey!==sig){
+    listKey=sig;
+    const buttons=rows.map(({key,f})=>{
+      const row=el('button','row','');
+      row.title=f.decoded.name+' · '+hex(f);
+      row.append(el('span','badge '+f.bus,f.bus.toUpperCase()),el('span','name',f.decoded.name),el('span','age push',''));
+      row.onclick=()=>{selected=key;render()};
+      return row;
+    });
+    $('list').replaceChildren(...buttons);
+    if(!rows.length)$('list').append(el('div','empty',data.size?'No matches':'Listening for decoded frames…'));
+  }
+  rows.forEach((r,i)=>{
+    const row=$('list').children[i];
+    row.setAttribute('aria-pressed',r.key===selected);
+    row.classList.toggle('stale',now-r.seen>3000);
+    row.lastChild.textContent=age(now-r.seen);
+  });
+  const r=data.get(selected);
+  if(!r){
+    for(const id of ['bus','id','count','age','raw','signals'])$(id).replaceChildren();
+    $('title').textContent=data.size?'No matching messages':'Waiting for decoded messages…';
+    detailKey='';return;
+  }
+  const {f}=r;
+  $('bus').className='badge '+f.bus;$('bus').textContent=f.bus;
+  $('title').textContent=f.decoded.name;$('id').textContent=hex(f);
+  $('count').textContent=r.n.toLocaleString()+' frames';
+  $('age').textContent=age(now-r.seen);$('age').classList.toggle('stale',now-r.seen>3000);
+  $('raw').textContent=f.data.toUpperCase().match(/../g)?.join(' ')??'';
+  const names=Object.keys(f.decoded.signals).sort();
+  const layout=JSON.stringify([selected,names,q]);
+  if(layout!==detailKey){
+    detailKey=layout;
+    $('signals').replaceChildren(...names.map(name=>{
+      const line=el('div','line','');
+      line.append(el(q&&name.toLowerCase().includes(q)?'mark':'span','',name),el('code','value push',''));
+      return line;
+    }));
+    $('signals').scrollTop=0;
+  }
+  names.forEach((name,i)=>{
+    const v=f.decoded.signals[name], node=$('signals').children[i].lastChild;
+    const text=typeof v==='number'?String(Number(v.toPrecision(12))):String(v??'—');
+    node.classList.toggle('changed',node.textContent!==text&&!paused);
+    node.textContent=text;node.title=String(v);
+  });
+}
+$('tabs').onclick=e=>{
+  if(e.target.tagName!=='BUTTON')return;
+  filter=e.target.textContent;
+  for(const b of $('tabs').children)b.setAttribute('aria-pressed',b===e.target);
+  render();
+};
+$('pause').onclick=()=>{
+  paused=paused?null:{time:performance.now(),data:new Map(live)};
+  $('pause').textContent=paused?'▶ Resume':'Ⅱ Pause';render();
+};
+$('search').oninput=()=>{render();$('list').scrollTop=0};
+$('connect').onsubmit=e=>{e.preventDefault();connect();render()};
+connect();render();setInterval(render,125);
+</script>
+</html>

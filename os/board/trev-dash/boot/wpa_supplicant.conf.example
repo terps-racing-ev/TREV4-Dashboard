@@ -1,0 +1,25 @@
+# UMD eduroam. Use os/setup-eduroam.ps1 or replace both placeholders
+# and save as wpa_supplicant.conf (UTF-8 without BOM).
+
+ctrl_interface=/run/wpa_supplicant
+update_config=0
+country=US
+
+network={
+	ssid="eduroam"
+	key_mgmt=WPA-EAP
+	eap=PEAP
+	phase2="auth=MSCHAPV2"
+	identity="DirectoryID@umd.edu"
+	password="YOUR_PASSPHRASE"
+	ca_cert="/etc/ssl/certs/ca-certificates.crt"
+	domain_match="wireless.umd.edu"
+}
+
+# WPA2 personal, for example a phone hotspot
+#network={
+#	ssid="TREV"
+#	psk="password"
+#	key_mgmt=WPA-PSK
+#	ieee80211w=1
+#}

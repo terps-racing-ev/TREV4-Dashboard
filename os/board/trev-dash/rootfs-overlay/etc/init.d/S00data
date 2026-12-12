@@ -1,0 +1,75 @@
+#!/bin/sh
+# Mount the writable data partition, set a usable clock, and import settings
+# that were put on the boot partition.
+
+BOOT_DEV=/dev/mmcblk0p1
+DATA_DEV=/dev/mmcblk0p3
+DATA_OPTS=noatime,nodev
+
+mount_data() {
+	mountpoint -q /data && return 0
+	mount -t ext4 -o "$DATA_OPTS" "$DATA_DEV" /data 2>/dev/null && return 0
+
+	echo "data: mount failed, checking $DATA_DEV"
+	e2fsck -y "$DATA_DEV"
+	mount -t ext4 -o "$DATA_OPTS" "$DATA_DEV" /data && return 0
+
+	echo "data: unusable, keeping /data in RAM. Settings won't persist."
+	mount -t tmpfs -o mode=0755 tmpfs /data
+	return 1
+}
+
+# The Pi has no RTC. Don't start before the image was built, which also keeps
+# TLS certificates from looking expired before NTP sets the clock.
+restore_clock() {
+	build_time=$(cat /etc/build-time 2>/dev/null) || return 0
+	[ "$(date +%s)" -lt "$build_time" ] && date -s "@$build_time" >/dev/null
+}
+
+# Copy $1 to $2 with mode 600, dropping Windows line endings, then delete $1.
+import() {
+	[ -f "$1" ] || return 0
+	mkdir -p "${2%/*}"
+	tr -d '\r' < "$1" > "$2.new" &&
+		chmod 600 "$2.new" &&
+		mv "$2.new" "$2" &&
+		rm "$1" &&
+		echo "data: imported ${1##*/}"
+}
+
+import_boot_files() {
+	mount -t vfat -o ro "$BOOT_DEV" /boot || return 0
+	if [ -f /boot/wpa_supplicant.conf ] || [ -f /boot/authorized_keys ] ||
+		[ -f /boot/tailscale-authkey ]; then
+		if mount -o remount,rw "$BOOT_DEV" /boot; then
+			import /boot/wpa_supplicant.conf /data/wpa_supplicant.conf
+			import /boot/authorized_keys /data/root/.ssh/authorized_keys
+			import /boot/tailscale-authkey /data/tailscale/authkey
+			sync
+		fi
+	fi
+	umount /boot
+}
+
+start() {
+	restore_clock
+	if mount_data; then
+		persistent=1
+	else
+		persistent=
+	fi
+	chown 0:0 /data
+	chmod 0755 /data
+	mkdir -p /data/root/.ssh /data/dash
+	chmod 0700 /data/root /data/root/.ssh
+
+	# Only move files off the boot partition if they'll survive a reboot.
+	[ -n "$persistent" ] && import_boot_files
+	return 0
+}
+
+case "$1" in
+	start) start ;;
+	stop) ;;
+	*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac

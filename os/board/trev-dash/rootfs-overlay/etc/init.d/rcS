@@ -1,0 +1,15 @@
+#!/bin/sh
+# Run the init scripts of one boot phase in numerical order.
+#   early: S00-S09, before the dashboard starts
+#   late:  S10-S99, alongside the dashboard (the default)
+
+case "$1" in
+	early) scripts="/etc/init.d/S0?*" ;;
+	*) scripts="/etc/init.d/S[1-9]?*" ;;
+esac
+
+for i in $scripts; do
+	# Ignore dangling symlinks and unmatched globs.
+	[ -f "$i" ] || continue
+	"$i" start
+done

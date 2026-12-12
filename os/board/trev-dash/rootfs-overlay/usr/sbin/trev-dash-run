@@ -1,0 +1,36 @@
+#!/bin/sh
+# Run the dashboard once. init starts this again when it exits (/etc/inittab).
+#
+# Files in /data/dash override the built-in ones:
+#   /data/dash/trev-dash            dashboard binary
+#   /data/dash/config/config.json   configuration (DBCs are relative to it)
+#   /data/dash/env                  extra environment variables
+
+BIN=/usr/bin/trev-dash
+CONFIG=/usr/share/trev-dash/config/config.json
+[ -x /data/dash/trev-dash ] && BIN=/data/dash/trev-dash
+[ -f /data/dash/config/config.json ] && CONFIG=/data/dash/config/config.json
+
+# The display and the USB CAN adapters can appear a moment after init starts.
+n=0
+while [ "$n" -lt 50 ]; do
+	[ -e /dev/dri/card0 ] && [ -d /sys/class/net/can0 ] &&
+		[ -d /sys/class/net/can1 ] && break
+	sleep 0.1
+	n=$((n + 1))
+done
+
+set -a
+. /etc/default/trev-dash
+# Slint exits if a requested mode is missing. Let it choose the preferred
+# mode on other monitors. Explicit /data overrides still take precedence.
+if ! grep -qx "$SLINT_DRM_MODE" /sys/class/drm/card*-HDMI-A-1/modes 2>/dev/null; then
+	unset SLINT_DRM_MODE
+fi
+[ -f /data/dash/env ] && . /data/dash/env
+set +a
+
+"$BIN" "$CONFIG" 2>&1 | logger -t trev-dash
+
+# Don't restart in a tight loop if it keeps failing.
+sleep 1

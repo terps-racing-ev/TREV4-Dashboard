@@ -1,0 +1,2 @@
+# Keep the log in a 512 KB ring buffer in RAM. Read it with logread.
+SYSLOGD_ARGS="-C512"

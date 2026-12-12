@@ -1,0 +1,25 @@
+#!/bin/sh
+# SSH server. Key logins only, with keys in /data/root/.ssh/authorized_keys.
+# The host key is kept on the data partition so it doesn't change on reboot.
+
+KEY_DIR=/data/ssh
+KEY=$KEY_DIR/dropbear_ed25519_host_key
+PIDFILE=/run/dropbear.pid
+
+start() {
+	mkdir -p "$KEY_DIR"
+	chmod 0700 "$KEY_DIR"
+	[ -f "$KEY" ] || dropbearkey -t ed25519 -f "$KEY" >/dev/null 2>&1
+	start-stop-daemon -S -q -p "$PIDFILE" -x /usr/sbin/dropbear -- \
+		-r "$KEY" -s -P "$PIDFILE"
+}
+
+stop() {
+	start-stop-daemon -K -q -p "$PIDFILE"
+}
+
+case "$1" in
+	start | stop) "$1" ;;
+	restart) stop; sleep 1; start ;;
+	*) echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
+esac

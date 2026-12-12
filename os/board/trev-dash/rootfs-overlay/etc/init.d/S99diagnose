@@ -1,0 +1,48 @@
+#!/bin/sh
+# One bounded snapshot on the FAT partition, readable without SSH or HDMI.
+# Only include selected fields. System logs may contain credentials.
+snapshot() {
+	echo "Dashboard boot status after 60 seconds"
+	date -u
+	[ -e /dev/dri/card0 ] && echo "DRM card present" || echo "No DRM card"
+	for port in /sys/class/drm/card*-HDMI-A-*; do
+		[ -f "$port/status" ] || continue
+		echo "${port##*/}: $(cat "$port/status")"
+		head -n 8 "$port/modes"
+	done
+	pidof trev-dash >/dev/null && echo "Dashboard running" || echo "Dashboard stopped"
+	for bus in can0 can1; do
+		if [ -d "/sys/class/net/$bus" ]; then
+			echo "$bus: $(cat /sys/class/net/$bus/operstate), RX packets $(cat /sys/class/net/$bus/statistics/rx_packets)"
+		else
+			echo "Missing $bus"
+		fi
+	done
+	[ -f /data/tailscale/authkey ] && echo "Tailscale key pending"
+	[ -f /data/tailscale/tailscaled.state ] && echo "Tailscale state present"
+	[ -S /run/tailscale/tailscaled.sock ] && echo "Tailscale socket present"
+	[ -f /run/tailscale/login ] && echo "Tailscale login: $(cat /run/tailscale/login)"
+	ip -4 addr show dev tailscale0 2>/dev/null | grep 'inet '
+	[ -f /data/wpa_supplicant.conf ] && echo "Wi-Fi configured" || echo "No Wi-Fi profile"
+	[ -d /sys/class/net/wlan0 ] || { echo "No wlan0"; return; }
+	wpa_cli -i wlan0 status | grep -E '^(wpa_state|ip_address|key_mgmt|EAP state|selectedMethod)='
+	ip -4 addr show dev wlan0 | grep 'inet '
+	pidof udhcpc >/dev/null && echo "DHCP running" || echo "DHCP stopped"
+	ip -4 route show default | grep -q 'dev wlan0' && echo "Wi-Fi default route present"
+	grep -q '^nameserver ' /etc/resolv.conf 2>/dev/null && echo "DNS configured"
+	logread | grep -Eo 'broadcasting discover|broadcasting select|lease of [0-9.]+ obtained|CTRL-EVENT-EAP-(TLS-CERT-ERROR|FAILURE|SUCCESS)|invalid key|authkey expired|failed to connect to local tailscaled|certificate has expired|no such host' | tail -12
+}
+
+[ "$1" = start ] || exit 0
+dev=/dev/mmcblk0p1
+mount -t vfat -o ro "$dev" /boot || exit 1
+[ -f /boot/diagnose.once ] && requested=yes
+umount /boot || exit 1
+[ "$requested" = yes ] || exit 0
+(
+	sleep 60
+	snapshot > /run/status.txt
+	mount -t vfat -o rw "$dev" /boot || exit 1
+	cp /run/status.txt /boot/status.txt && rm -f /boot/diagnose.once
+	umount /boot
+) &

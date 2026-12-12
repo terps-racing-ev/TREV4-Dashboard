@@ -1,0 +1,13 @@
+config BR2_PACKAGE_TREV_DASH
+	bool "trev-dash"
+	depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	select BR2_PACKAGE_HOST_RUSTC
+	select BR2_PACKAGE_FONTCONFIG
+	select BR2_PACKAGE_IPROUTE2 # sets the CAN transmit queue length
+	help
+	  The TREV5 dashboard: a Slint UI on LinuxKMS, CAN decoding,
+	  and the CAN WebSocket bridge. Built from this checkout.
+
+	  Installs the binary as /usr/bin/trev-dash and the default
+	  configuration in /usr/share/trev-dash/config.

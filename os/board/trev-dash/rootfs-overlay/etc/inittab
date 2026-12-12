@@ -1,0 +1,25 @@
+# BusyBox init for the TREV dashboard.
+#
+# init runs the sysinit entries in order and waits for each one, so they must
+# stay fast. Then it starts the "once" and "respawn" entries together.
+
+::sysinit:/bin/mount -t proc proc /proc
+::sysinit:/bin/mkdir -p /dev/pts /dev/shm
+::sysinit:/bin/mount -a
+::sysinit:/bin/hostname -F /etc/hostname
+# Data partition, clock, syslog (S00-S09)
+::sysinit:/etc/init.d/rcS early
+
+# The dashboard. init starts it again whenever it exits.
+::respawn:/usr/sbin/trev-dash-run
+
+# Wi-Fi, NTP, SSH and Tailscale (S10-S99). They run at a lower priority than
+# the dashboard.
+::once:/bin/nice -n 10 /etc/init.d/rcS late
+
+# Serial console on GPIO 14/15
+ttyAMA0::respawn:/sbin/getty -L ttyAMA0 115200 vt100
+
+::ctrlaltdel:/sbin/reboot
+::shutdown:/etc/init.d/rcK
+::shutdown:/bin/umount -a -r

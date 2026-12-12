@@ -1,0 +1,1 @@
+source "$BR2_EXTERNAL_TREV_PATH/package/trev-dash/Config.in"

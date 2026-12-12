@@ -1,0 +1,43 @@
+image boot.vfat {
+	vfat {
+		label = "TREVBOOT"
+		files = {
+#BOOT_FILES#
+		}
+	}
+
+	size = 64M
+}
+
+# Writable partition for settings, SSH and Tailscale state, and overrides of
+# the dashboard binary and config. See os/README.md.
+image data.ext4 {
+	ext4 {
+		label = "data"
+		use-mke2fs = true
+		extraargs = "-E root_owner=0:0"
+	}
+
+	size = 128M
+}
+
+image sdcard.img {
+	hdimage {
+	}
+
+	partition boot {
+		partition-type = 0xC
+		bootable = "true"
+		image = "boot.vfat"
+	}
+
+	partition rootfs {
+		partition-type = 0x83
+		image = "rootfs.ext4"
+	}
+
+	partition data {
+		partition-type = 0x83
+		image = "data.ext4"
+	}
+}

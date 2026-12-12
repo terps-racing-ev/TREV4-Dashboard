@@ -3,6 +3,9 @@
 A Rust and Slint dashboard for the TREV Raspberry Pi. The Pi working checkout is
 `~/TREV5-Dashboard`.
 
+[`os/`](os/README.md) builds an SD card image for the Pi that boots straight
+into the dashboard.
+
 ## Usage
 
 From the repository root, run the dashboard with the default configuration:
@@ -21,6 +24,11 @@ startup. Both interfaces must exist, `ip` (iproute2) must be installed, and the
 process needs permission to configure them.
 
 ### CAN WebSocket bridge
+
+Open [CAN Monitor](tools/can-monitor.html) locally in a browser to view live
+decoded signals, filter by bus, search by name or CAN ID, and pause the display.
+The viewer connects to `ws://dashpi-1:8765` by default. To use a different Pi,
+enter its WebSocket URL and click **Connect**. The viewer only reads frames.
 
 Set `TREV_CAN_WS_PORT` (for example `8765`) to start the bridge, then connect to
 `ws://<dashboard-address>:<port>`. `TREV_CAN_WS_HOST` sets the bind address and

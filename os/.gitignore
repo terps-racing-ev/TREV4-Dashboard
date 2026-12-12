@@ -1,0 +1,5 @@
+# Built SD card images
+/images/
+
+# Wi-Fi passwords, SSH keys and Tailscale keys to put on the boot partition
+/local/
